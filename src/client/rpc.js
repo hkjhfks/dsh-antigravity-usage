@@ -191,6 +191,42 @@ function createUsageRpc() {
     }
   }
 
+  function createUseIsMobile(React) {
+    return function useIsMobile(maxWidth = 767) {
+      const query = `(max-width: ${maxWidth}px)`
+      const getMatches = () => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return false
+        try {
+          return Boolean(window.matchMedia(query).matches)
+        } catch {
+          return false
+        }
+      }
+      const [isMobile, setIsMobile] = React.useState(getMatches)
+      React.useEffect(() => {
+        if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+        let mql
+        try {
+          mql = window.matchMedia(query)
+        } catch {
+          return undefined
+        }
+        setIsMobile(Boolean(mql.matches))
+        const onChange = (e) => setIsMobile(Boolean(e && 'matches' in e ? e.matches : mql.matches))
+        if (typeof mql.addEventListener === 'function') {
+          mql.addEventListener('change', onChange)
+          return () => mql.removeEventListener('change', onChange)
+        }
+        if (typeof mql.addListener === 'function') {
+          mql.addListener(onChange)
+          return () => mql.removeListener(onChange)
+        }
+        return undefined
+      }, [query])
+      return isMobile
+    }
+  }
+
   return {
     PACKAGE,
     SERVICE,
@@ -209,5 +245,6 @@ function createUsageRpc() {
     sourceBadge,
     CURRENCY_META,
     ensureStyles,
+    createUseIsMobile,
   }
 }

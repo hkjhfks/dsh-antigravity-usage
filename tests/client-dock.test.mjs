@@ -296,4 +296,124 @@ describe('client bundle & conditional bottom dock contract', () => {
     assert.ok(text.includes('窗口已暂停'), `Expected paused label in: ${text}`)
     assert.ok(text.includes('~$12.00'), `Expected paused ref USD in: ${text}`)
   })
+
+  it('includes mobile responsive CSS rules, avoids drawer left-skew padding, and switches wide tables to mobile cards under <=720px', () => {
+    const bundle = readFileSync(join(root, 'lib', 'client.js'), 'utf8')
+    // Must NOT push full page right using --dsh-frame-leading-clearance (AppFrame already pads global panels vertically on mobile)
+    assert.equal(bundle.includes('padding-left: max(24px, calc(var(--dsh-frame-leading-clearance'), false)
+    assert.ok(bundle.includes('@media (max-width: 767px)'))
+    assert.ok(bundle.includes('@media (max-width: 640px)'))
+    assert.ok(bundle.includes('@media (pointer: coarse)'))
+    assert.ok(bundle.includes('@media (hover: hover)'))
+    assert.ok(bundle.includes('.dsh-agu-mcard-list'))
+
+    const findByAttr = (node, attr, value) => {
+      if (!node || typeof node !== 'object') return null
+      if (Array.isArray(node)) {
+        for (const item of node) {
+          const hit = findByAttr(item, attr, value)
+          if (hit) return hit
+        }
+        return null
+      }
+      if (node.props && node.props[attr] === value) return node
+      return findByAttr(node.children || [], attr, value)
+    }
+
+    const loadWithViewport = (mobileMatches, stateOverrides = {}) => {
+      let loadedDef = null
+      let stateIdx = 0
+      const ReactStub = {
+        Fragment: Symbol('Fragment'),
+        createElement(type, props, ...children) { return { type, props: props || {}, children } },
+        useState(init) {
+          const idx = stateIdx++
+          if (idx in stateOverrides) return [stateOverrides[idx], () => {}]
+          return [typeof init === 'function' ? init() : init, () => {}]
+        },
+        useEffect() {},
+        useCallback(fn) { return fn },
+        useMemo(fn) { return fn() },
+        useRef(init) { return { current: init } },
+      }
+      vm.runInNewContext(bundle, {
+        window: {
+          __ModuleLoader__: { load(def) { loadedDef = def } },
+          matchMedia: (query) => ({
+            matches: mobileMatches && query.includes('max-width'),
+            addEventListener() {},
+            removeEventListener() {},
+          }),
+        },
+        navigator: { language: 'zh-CN' },
+        console,
+        setTimeout,
+        clearTimeout,
+      })
+      const plugin = loadedDef.factory((mod) => (mod === 'react' ? ReactStub : {}))
+      return { plugin, resetState: () => { stateIdx = 0 } }
+    }
+
+    const baseFilters = { range: '30d', startDate: '', endDate: '', source: 'all', accountId: 'all', model: 'all' }
+    const dummyClient = {
+      overview: async () => ({}),
+      modelsAndSpeed: async () => ({}),
+      requests: async () => ({}),
+      saveSettings: async () => ({}),
+    }
+
+    // 1. OverviewTab sessions: mobile cards vs desktop table
+    const sampleOverview = {
+      kpis: { totalTokens: 10000, inputTokens: 2000, cachedReadTokens: 7000, outputTokens: 1000, cacheHitPct: 78, estCostUsd: 0.5, cacheSavingsUsd: 0.2, totalSessions: 1, totalCalls: 3, activeMs: 12000, degradedCalls: 0 },
+      todayCompare: { todayTokens: 5000, yesterdayTokens: 4000, deltaPct: 25, todayCalls: 2 },
+      heatmap: [],
+      trend: { points: [] },
+      projectRanking: [],
+      filtersMeta: { accounts: [], models: [], sources: [] },
+      totalSessions: 1,
+      pageSize: 20,
+      sessions: [{ id: 's1', dshSessionId: 's1', title: 'Mobile check', projectName: 'proj', source: 'dsh-acp', model: 'gemini-4-neon', modelLabel: 'Gemini 4 Neon', accountLabel: 'acc', totalTokens: 10000, contextUsed: 4000, contextPct: 1, cacheHitPct: 78, calls: 3, estCostUsd: 0.5, updatedAt: Date.now(), degradedCalls: 0 }],
+    }
+    const mobileOv = loadWithViewport(true, { 0: sampleOverview, 1: false })
+    const ovMobileTree = mobileOv.plugin.__testExports.OverviewTab({ client: dummyClient, filters: baseFilters, setFilters: () => {}, settings: { currency: 'USD' }, openSession: () => {} })
+    assert.ok(findByAttr(ovMobileTree, 'data-agy-mobile-cards', 'sessions'), 'OverviewTab should render mobile session cards under <=720px')
+
+    const desktopOv = loadWithViewport(false, { 0: sampleOverview, 1: false })
+    const ovDesktopTree = desktopOv.plugin.__testExports.OverviewTab({ client: dummyClient, filters: baseFilters, setFilters: () => {}, settings: { currency: 'USD' }, openSession: () => {} })
+    assert.equal(findByAttr(ovDesktopTree, 'data-agy-mobile-cards', 'sessions'), null, 'OverviewTab should keep desktop table above 720px')
+
+    // 2. ModelsSpeedTab: mobile model + speed cards
+    const sampleModels = {
+      roi: { currencySymbol: '$', exchangeRate: 1, monthApiValueLocal: 40, periodApiValueLocal: 30, monthlySubscriptionLocal: 19.99, monthlySubscriptionUsd: 19.99, planName: 'Pro', roiMultiplier: 2, monthNetSavingsLocal: 20.01, periodCacheSavingsLocal: 5 },
+      models: [{ model: 'gemini-4-neon', modelLabel: 'Gemini 4 Neon', calls: 5, inputTokens: 1000, cachedReadTokens: 8000, outputTokens: 2000, thoughtTokens: 500, cacheHitPct: 89, estCostUsd: 0.4, cacheSavingsUsd: 0.2, degradedCalls: 0 }],
+      speedRows: [{ key: 'neon:high', modelLabel: 'Gemini 4 Neon', effort: 'high', streamTps: 120, wallTps: 90, ttftP50: 1.2, ttftMean: 1.4, ttftP90: 2.1, sampleCount: 5 }],
+      totalSamples: 5,
+    }
+    const mobileMs = loadWithViewport(true, { 0: sampleModels, 1: false })
+    const msMobileTree = mobileMs.plugin.__testExports.ModelsSpeedTab({ client: dummyClient, filters: baseFilters, settings: { planId: 'pro', currency: 'USD' } })
+    assert.ok(findByAttr(msMobileTree, 'data-agy-mobile-cards', 'models'), 'ModelsSpeedTab should render mobile model cards under <=720px')
+    assert.ok(findByAttr(msMobileTree, 'data-agy-mobile-cards', 'speed'), 'ModelsSpeedTab should render mobile speed cards under <=720px')
+
+    // 3. RequestsTab: mobile request cards (no nested <a> inside <button>, real aria-expanded toggle)
+    const sampleReqs = {
+      total: 1,
+      pageSize: 50,
+      degradedCount: 0,
+      rows: [{ id: 'r1', timestamp: Date.now(), dshSessionId: 's1', sessionTitle: 'Mobile check', source: 'dsh-acp', model: 'gemini-4-neon', modelLabel: 'Gemini 4 Neon', accountLabel: 'acc', projectName: 'proj', projectPath: '/root/proj', inputTokens: 500, cachedReadTokens: 3000, cachedWriteTokens: 0, outputTokens: 800, thoughtTokens: 200, cacheHitPct: 86, estCostUsd: 0.12, cacheSavingsUsd: 0.08, contextUsed: 3500, contextMax: 512000, ttftSeconds: 1.1, streamTps: 110, wallTps: 85, wallSeconds: 5.2, degraded: false, degradeScore: 0, degradeSignals: [] }],
+    }
+    const mobileReq = loadWithViewport(true, { 0: sampleReqs, 1: false })
+    const reqMobileTree = mobileReq.plugin.__testExports.RequestsTab({ client: dummyClient, filters: baseFilters, settings: { currency: 'USD' }, openSession: () => {} })
+    const reqCards = findByAttr(reqMobileTree, 'data-agy-mobile-cards', 'requests')
+    assert.ok(reqCards, 'RequestsTab should render mobile request cards under <=767px')
+    const toggleBtn = findByAttr(reqCards, 'className', 'dsh-agu-mcard-toggle')
+    assert.ok(toggleBtn && toggleBtn.type === 'button', 'Request card should use a native <button> toggle')
+    const hasNestedAnchor = (node) => {
+      if (!node || typeof node !== 'object') return false
+      if (Array.isArray(node)) return node.some(hasNestedAnchor)
+      if (node.type === 'a') return true
+      return hasNestedAnchor(node.children || [])
+    }
+    assert.equal(hasNestedAnchor(toggleBtn), false, 'Session <a> link must not be nested inside the card toggle <button>')
+    assert.equal(hasNestedAnchor(reqCards), true, 'Session <a> link should still be rendered outside the toggle <button>')
+  })
 })

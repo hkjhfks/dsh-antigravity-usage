@@ -72,8 +72,8 @@ function createSettingsSection({ React, h, rpc }) {
     }
 
     return h('div', { className: 'dsh-agu-settings' },
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 } },
-        h('div', null,
+      h('div', { className: 'dsh-agu-settings-head' },
+        h('div', { className: 'dsh-agu-form-copy' },
           h('div', { style: { fontWeight: 600, fontSize: 15 } }, t('Antigravity Usage & Analytics', 'Antigravity 用量统计')),
           h('div', { className: 'dsh-agu-pop-sub' }, t('Standalone disk-backed analytics for DSH Antigravity ACP & other DSH models', '独立磁盘归档账本，精准统计 DSH Antigravity (ACP) 与其他模型用量')),
         ),
@@ -81,6 +81,7 @@ function createSettingsSection({ React, h, rpc }) {
           ? h('button', {
               type: 'button',
               className: 'dsh-agu-btn dsh-agu-btn-primary dsh-agu-btn-sm',
+              style: { flexShrink: 0 },
               onClick: () => {
                 if (typeof props.close === 'function') props.close()
                 props.openUsageCenter()
@@ -91,13 +92,14 @@ function createSettingsSection({ React, h, rpc }) {
 
       settings
         ? h('div', { className: 'dsh-agu-card' },
-            h('div', { className: 'dsh-agu-form-row' },
-              h('div', null,
+            h('label', { className: 'dsh-agu-form-row dsh-agu-form-row-toggle', style: { cursor: 'pointer' } },
+              h('div', { className: 'dsh-agu-form-copy' },
                 h('div', { style: { fontWeight: 500 } }, t('Merge standalone local agy CLI history', '合并本机独立 agy CLI 历史')),
                 h('div', { className: 'dsh-agu-pop-sub' }, t('Include conversations under ~/.gemini/antigravity-cli (deduplicated by session UUID)', '额外读取 ~/.gemini/antigravity-cli 下的对话记录（按 UUID 自动去重）')),
               ),
               h('input', {
                 type: 'checkbox',
+                style: { flexShrink: 0 },
                 checked: Boolean(settings.mergeLocalAgyCli),
                 disabled: busy,
                 onChange: (e) => save({ mergeLocalAgyCli: e.target.checked }),
@@ -105,11 +107,10 @@ function createSettingsSection({ React, h, rpc }) {
             ),
             settings.mergeLocalAgyCli
               ? h('div', { className: 'dsh-agu-form-row' },
-                  h('div', { style: { fontWeight: 500 } }, t('Local agy CLI directory', '独立 agy CLI 目录')),
+                  h('div', { className: 'dsh-agu-form-copy', style: { fontWeight: 500 } }, t('Local agy CLI directory', '独立 agy CLI 目录')),
                   h('input', {
                     type: 'text',
-                    className: 'dsh-agu-input',
-                    style: { width: 260 },
+                    className: 'dsh-agu-input dsh-agu-input-path',
                     defaultValue: settings.localAgyCliDir || '',
                     disabled: busy,
                     onBlur: (e) => {
@@ -120,11 +121,11 @@ function createSettingsSection({ React, h, rpc }) {
                 )
               : null,
             h('div', { className: 'dsh-agu-form-row' },
-              h('div', null,
+              h('div', { className: 'dsh-agu-form-copy' },
                 h('div', { style: { fontWeight: 500 } }, t('Subscription Plan (ROI)', '订阅套餐（用于 ROI 对账）')),
                 h('div', { className: 'dsh-agu-pop-sub' }, t('Used to compute monthly API value multiplier', '用于计算本月等效 API 价值与回本倍率')),
               ),
-              h('div', { style: { display: 'flex', gap: 8 } },
+              h('div', { className: 'dsh-agu-form-controls' },
                 h('select', {
                   className: 'dsh-agu-select',
                   disabled: busy,
@@ -139,9 +140,11 @@ function createSettingsSection({ React, h, rpc }) {
                 settings.planId === 'custom'
                   ? h('input', {
                       type: 'number',
+                      inputMode: 'decimal',
                       min: 0,
-                      className: 'dsh-agu-input',
-                      style: { width: 88 },
+                      placeholder: 'USD/mo',
+                      'aria-label': t('Custom monthly price (USD)', '自定义月费（美元）'),
+                      className: 'dsh-agu-input dsh-agu-input-num',
                       defaultValue: settings.customMonthlyPriceUsd,
                       disabled: busy,
                       onBlur: (e) => {
@@ -153,7 +156,7 @@ function createSettingsSection({ React, h, rpc }) {
               ),
             ),
             h('div', { className: 'dsh-agu-form-row' },
-              h('div', null,
+              h('div', { className: 'dsh-agu-form-copy' },
                 h('div', { style: { fontWeight: 500 } }, t('Display Currency', '展示币种')),
                 h('div', { className: 'dsh-agu-pop-sub' }, t('Converts USD reference API rates for display', '将内置美元公开参考费率换算展示')),
               ),
@@ -196,7 +199,7 @@ function createSettingsSection({ React, h, rpc }) {
           )
         : null,
 
-      msg ? h('div', { style: { color: '#10b981', fontSize: 12 } }, msg) : null,
+      msg ? h('div', { className: 'dsh-agu-text-ok', style: { fontSize: 12 } }, msg) : null,
       err ? h('div', { style: { color: 'var(--dsw-alias-state-error-primary, #ef4444)', fontSize: 12 } }, err) : null,
     )
   }

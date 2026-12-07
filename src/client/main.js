@@ -10,15 +10,16 @@ window.__ModuleLoader__.load({
     }
     const h = React.createElement
     const rpc = createUsageRpc()
-    const { PACKAGE, DESCRIPTORS, t, makeClient, ensureStyles } = rpc
+    const { PACKAGE, DESCRIPTORS, t, makeClient, ensureStyles, createUseIsMobile } = rpc
+    const useIsMobile = createUseIsMobile(React)
 
     const charts = createUsageCharts({ React, h, rpc })
     const dockMod = createDockComponents({ React, ReactDOM, h, rpc })
     const ctxPanelMod = createContextPanel({ React, h, rpc, charts })
-    const overviewMod = createOverviewPage({ React, h, rpc, charts })
+    const overviewMod = createOverviewPage({ React, h, rpc, charts, useIsMobile })
     const quotaMod = createQuotaPage({ React, h, rpc })
-    const modelsSpeedMod = createModelsSpeedPage({ React, h, rpc })
-    const requestsMod = createRequestsPage({ React, h, rpc })
+    const modelsSpeedMod = createModelsSpeedPage({ React, h, rpc, useIsMobile })
+    const requestsMod = createRequestsPage({ React, h, rpc, useIsMobile })
     const settingsMod = createSettingsSection({ React, h, rpc })
 
     const PANEL_ID = 'antigravity-usage'
@@ -75,7 +76,7 @@ window.__ModuleLoader__.load({
       return h('div', { className: 'dsh-agu-page', 'data-agy-usage-page': 'true' },
         h('div', { className: 'dsh-agu-page-inner' },
           h('div', { className: 'dsh-agu-header' },
-            h('div', null,
+            h('div', { className: 'dsh-agu-header-copy' },
               h('h1', { className: 'dsh-agu-title' }, t('Usage Analytics', '用量统计中心')),
               h('p', { className: 'dsh-agu-subtitle' },
                 t('Antigravity ACP deep ledger · Multi-account quota & 5h/weekly token estimates · Compatible with all DSH models', 'Antigravity (ACP) 深度账本 · 多账号 5h/周额度 Token 估算 · 兼容 DSH 全模型统计'),
@@ -113,7 +114,10 @@ window.__ModuleLoader__.load({
       __testExports: {
         AntigravityComposerDock: dockMod.AntigravityComposerDock,
         ContextInspectorTab: ctxPanelMod.ContextInspectorTab,
+        OverviewTab: overviewMod.OverviewTab,
         QuotaTab: quotaMod.QuotaTab,
+        ModelsSpeedTab: modelsSpeedMod.ModelsSpeedTab,
+        RequestsTab: requestsMod.RequestsTab,
         UsageDashboardPage,
         UsageSettingsSection: settingsMod.UsageSettingsSection,
         rpc,

@@ -4,6 +4,16 @@ function createUsageCharts({ React, h, rpc }) {
   /** B2: 7×52 GitHub-style activity calendar heatmap */
   function HeatmapChart({ cells, metric, selectedDate, onSelectDate }) {
     const [hover, setHover] = React.useState(null)
+    const scrollRef = React.useRef(null)
+
+    React.useEffect(() => {
+      const el = scrollRef.current
+      if (!el || typeof el.scrollWidth !== 'number') return
+      if (el.scrollWidth > el.clientWidth) {
+        el.scrollLeft = el.scrollWidth
+      }
+    }, [Array.isArray(cells) ? cells.length : 0])
+
     if (!Array.isArray(cells) || cells.length === 0) {
       return h('div', { className: 'dsh-agu-empty' }, t('No activity recorded yet', '暂无活跃记录'))
     }
@@ -61,11 +71,13 @@ function createUsageCharts({ React, h, rpc }) {
       return `${fmtTokens(c.tokens)} tok`
     }
 
+    const selectedCell = selectedDate ? cells.find((c) => c.date === selectedDate) || null : null
+
     return h('div', { style: { position: 'relative' } },
-      h('div', { style: { overflowX: 'auto', paddingBottom: 4 } },
+      h('div', { ref: scrollRef, className: 'dsh-agu-heatmap-scroll' },
         h('svg', {
           viewBox: `0 0 ${width} ${height}`,
-          style: { width: '100%', minWidth: Math.min(width, 620), height: 'auto', display: 'block' },
+          style: { width: '100%', minWidth: width, height: 'auto', display: 'block' },
         },
           monthLabels.map((ml) =>
             h('text', {
@@ -105,36 +117,30 @@ function createUsageCharts({ React, h, rpc }) {
               className: `dsh-agu-hm-${lvl}`,
               style: {
                 cursor: 'pointer',
-                outline: isSel ? '1.5px solid var(--dsw-alias-state-business-primary, #3b82f6)' : undefined,
-                stroke: isSel ? '#f59e0b' : undefined,
+                stroke: isSel ? 'var(--dsw-alias-state-warn-primary, #f59e0b)' : undefined,
                 strokeWidth: isSel ? 1.8 : undefined,
               },
-              onMouseEnter: () => setHover(c),
-              onMouseLeave: () => setHover((prev) => (prev && prev.date === c.date ? null : prev)),
-              onClick: () => onSelectDate && onSelectDate(selectedDate === c.date ? '' : c.date),
+              onPointerEnter: (e) => { if (e && e.pointerType === 'mouse') setHover(c) },
+              onPointerLeave: (e) => { if (e && e.pointerType === 'mouse') setHover((prev) => (prev && prev.date === c.date ? null : prev)) },
+              onClick: () => {
+                setHover(null)
+                if (onSelectDate) onSelectDate(selectedDate === c.date ? '' : c.date)
+              },
             })
           }),
         ),
       ),
-      h('div', {
-        style: {
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          fontSize: 11.5,
-          color: 'var(--dsw-alias-label-secondary, #9ca3af)',
-          marginTop: 4,
-          minHeight: 18,
-        },
-      },
-        h('span', null,
+      h('div', { className: 'dsh-agu-chart-footer' },
+        h('span', { style: { minWidth: 0, overflowWrap: 'anywhere' } },
           hover
             ? `${hover.date} · ${formatMetric(hover)} (${hover.sessions} ${t('sess', '会话')} / ${hover.calls} ${t('calls', '次')})`
-            : selectedDate
-              ? t(`Filtered by ${selectedDate} (click date again to clear)`, `已按 ${selectedDate} 筛选（再次点击日期取消）`)
-              : t('Click any day to filter details', '点击任意日期可联动筛选下方明细'),
+            : selectedCell
+              ? `${selectedCell.date} · ${formatMetric(selectedCell)} (${selectedCell.sessions} ${t('sess', '会话')} / ${selectedCell.calls} ${t('calls', '次')}) · ${t('tap again to clear', '再点取消')}`
+              : selectedDate
+                ? t(`Filtered by ${selectedDate} (tap again to clear)`, `已按 ${selectedDate} 筛选（再次点击取消）`)
+                : t('Tap any day to filter details', '点击任意日期可查看当日数据并筛选下方明细'),
         ),
-        h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 3 } },
+        h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 3, flexShrink: 0 } },
           t('Less', '少'),
           [0, 1, 2, 3, 4].map((lv) =>
             h('svg', { key: lv, width: 10, height: 10 },
@@ -148,29 +154,45 @@ function createUsageCharts({ React, h, rpc }) {
   }
 
   /** B4 (simplified): Adaptive single bar trend chart (Tokens or Cost) */
-  function TrendBarChart({ points, metric }) {
+  function TrendBarChart({ points, metric, isMobile }) {
     const [hoverIdx, setHoverIdx] = React.useState(null)
+    const [pinnedIdx, setPinnedIdx] = React.useState(null)
+    const pointsKey = Array.isArray(points) && points.length > 0
+      ? `${points.length}:${points[0].key}:${points[points.length - 1].key}:${metric}`
+      : `empty:${metric}`
+
+    React.useEffect(() => {
+      setHoverIdx(null)
+      setPinnedIdx(null)
+    }, [pointsKey])
+
     if (!Array.isArray(points) || points.length === 0) {
       return h('div', { className: 'dsh-agu-empty' }, t('No data in selected range', '当前时间范围内无数据'))
     }
     const vals = points.map((p) => (metric === 'costUsd' ? p.costUsd : p.tokens))
     const maxV = Math.max(...vals, 1e-9)
-    const width = 560
-    const height = 160
-    const padL = 44
+    const width = isMobile ? 360 : 560
+    const height = 175
+    const padL = 52
     const padR = 10
     const padT = 12
-    const padB = 26
+    const padB = 28
     const plotW = width - padL - padR
     const plotH = height - padT - padB
     const step = plotW / points.length
     const barW = Math.max(3, Math.min(26, step * 0.68))
+    const axisFont = isMobile ? 11.5 : 10.5
 
-    const labelEvery = Math.max(1, Math.ceil(points.length / 8))
-    const active = hoverIdx !== null ? points[hoverIdx] : null
+    const labelEvery = Math.max(1, Math.ceil(points.length / (isMobile ? 5 : 7)))
+    const activeIdx = hoverIdx !== null && hoverIdx < points.length
+      ? hoverIdx
+      : pinnedIdx !== null && pinnedIdx < points.length
+        ? pinnedIdx
+        : null
+    const active = activeIdx !== null ? points[activeIdx] : null
 
     return h('div', null,
-      h('svg', { viewBox: `0 0 ${width} ${height}`, style: { width: '100%', height: 170, display: 'block' } },
+      h('svg', { viewBox: `0 0 ${width} ${height}`, style: { width: '100%', height: 'auto', maxHeight: 210, display: 'block' } },
         [0, 0.5, 1].map((frac) => {
           const y = padT + plotH * (1 - frac)
           const tickVal = maxV * frac
@@ -181,8 +203,8 @@ function createUsageCharts({ React, h, rpc }) {
               strokeDasharray: frac === 0 ? undefined : '2 3',
             }),
             h('text', {
-              x: padL - 6, y: y + 3,
-              fontSize: 9.5, textAnchor: 'end',
+              x: padL - 6, y: y + 4,
+              fontSize: axisFont, textAnchor: 'end',
               fill: 'var(--dsw-alias-label-tertiary, #9ca3af)',
             }, metric === 'costUsd' ? fmtMoney(tickVal) : fmtTokens(tickVal)),
           )
@@ -192,11 +214,12 @@ function createUsageCharts({ React, h, rpc }) {
           const barH = Math.max(v > 0 ? 2 : 0, (v / maxV) * plotH)
           const x = padL + i * step + (step - barW) / 2
           const y = padT + plotH - barH
-          const isHov = hoverIdx === i
+          const isAct = activeIdx === i
           return h('g', {
             key: pt.key,
-            onMouseEnter: () => setHoverIdx(i),
-            onMouseLeave: () => setHoverIdx((p) => (p === i ? null : p)),
+            onPointerEnter: (e) => { if (e && e.pointerType === 'mouse') setHoverIdx(i) },
+            onPointerLeave: (e) => { if (e && e.pointerType === 'mouse') setHoverIdx((p) => (p === i ? null : p)) },
+            onClick: () => setPinnedIdx((p) => (p === i ? null : i)),
             style: { cursor: 'pointer' },
           },
             h('rect', {
@@ -206,12 +229,12 @@ function createUsageCharts({ React, h, rpc }) {
             h('rect', {
               x, y, width: barW, height: barH, rx: 2,
               fill: metric === 'costUsd' ? '#10b981' : '#3b82f6',
-              opacity: hoverIdx === null || isHov ? 0.92 : 0.45,
+              opacity: activeIdx === null || isAct ? 0.94 : 0.42,
             }),
             i % labelEvery === 0
               ? h('text', {
                   x: x + barW / 2, y: height - 8,
-                  fontSize: 9.5, textAnchor: 'middle',
+                  fontSize: axisFont, textAnchor: 'middle',
                   fill: 'var(--dsw-alias-label-tertiary, #9ca3af)',
                 }, pt.label)
               : null,
@@ -223,13 +246,14 @@ function createUsageCharts({ React, h, rpc }) {
           fontSize: 11.5,
           color: 'var(--dsw-alias-label-secondary, #9ca3af)',
           minHeight: 18,
-          marginTop: 2,
+          marginTop: 4,
           fontVariantNumeric: 'tabular-nums',
+          overflowWrap: 'anywhere',
         },
       },
         active
           ? `${active.label} · ${fmtTokens(active.tokens)} tok · ${fmtMoney(active.costUsd)} · ${active.calls} ${t('calls', '次调用')}`
-          : t('Hover bars to inspect period totals', '悬停柱条查看该时段消耗明细'),
+          : t('Tap or hover bars to inspect period totals', '点击或悬停柱条查看该时段消耗明细'),
       ),
     )
   }
@@ -237,15 +261,25 @@ function createUsageCharts({ React, h, rpc }) {
   /** G3 (simplified): Responsive SVG step-by-step context timeline */
   function ContextTimelineChart({ timeline, maxTokens }) {
     const [hoverIdx, setHoverIdx] = React.useState(null)
+    const [pinnedIdx, setPinnedIdx] = React.useState(null)
+    const timelineKey = Array.isArray(timeline) && timeline.length > 0
+      ? `${timeline.length}:${timeline[timeline.length - 1].stepIndex}`
+      : 'empty'
+
+    React.useEffect(() => {
+      setHoverIdx(null)
+      setPinnedIdx(null)
+    }, [timelineKey])
+
     if (!Array.isArray(timeline) || timeline.length === 0) {
       return h('div', { className: 'dsh-agu-empty', style: { padding: '14px 8px' } }, t('No timeline steps yet', '暂无步进上下文轨迹'))
     }
     const width = 320
-    const height = 116
-    const padL = 38
+    const height = 122
+    const padL = 42
     const padR = 10
     const padT = 10
-    const padB = 20
+    const padB = 22
     const plotW = width - padL - padR
     const plotH = height - padT - padB
 
@@ -256,10 +290,16 @@ function createUsageCharts({ React, h, rpc }) {
 
     const lineD = timeline.map((pt, i) => `${i === 0 ? 'M' : 'L'}${xOf(i).toFixed(1)},${yOf(pt.usedTokens).toFixed(1)}`).join(' ')
     const areaD = `${lineD} L${xOf(timeline.length - 1).toFixed(1)},${(padT + plotH).toFixed(1)} L${xOf(0).toFixed(1)},${(padT + plotH).toFixed(1)} Z`
-    const active = hoverIdx !== null ? timeline[hoverIdx] : timeline[timeline.length - 1]
+    const selectedIdx = hoverIdx !== null && hoverIdx < timeline.length
+      ? hoverIdx
+      : pinnedIdx !== null && pinnedIdx < timeline.length
+        ? pinnedIdx
+        : null
+    const activeIdx = selectedIdx !== null ? selectedIdx : timeline.length - 1
+    const active = timeline[activeIdx]
 
     return h('div', null,
-      h('svg', { viewBox: `0 0 ${width} ${height}`, style: { width: '100%', height: 120, display: 'block' } },
+      h('svg', { viewBox: `0 0 ${width} ${height}`, style: { width: '100%', height: 'auto', maxHeight: 145, display: 'block' } },
         [0, 0.5, 1].map((f) => {
           const y = padT + plotH * (1 - f)
           return h('g', { key: f },
@@ -269,7 +309,7 @@ function createUsageCharts({ React, h, rpc }) {
               strokeDasharray: f === 0 ? undefined : '2 2',
             }),
             h('text', {
-              x: padL - 5, y: y + 3, fontSize: 9, textAnchor: 'end',
+              x: padL - 5, y: y + 3, fontSize: 9.5, textAnchor: 'end',
               fill: 'var(--dsw-alias-label-tertiary, #9ca3af)',
             }, fmtTokens(yMax * f)),
           )
@@ -279,21 +319,25 @@ function createUsageCharts({ React, h, rpc }) {
         timeline.map((pt, i) => {
           const cx = xOf(i)
           const cy = yOf(pt.usedTokens)
-          const isHov = hoverIdx === i
+          const isAct = selectedIdx === i
           const fill = pt.degraded ? '#ef4444' : pt.compacted ? '#f59e0b' : '#3b82f6'
-          const r = isHov ? 4 : pt.degraded || pt.compacted ? 3.2 : timeline.length <= 24 ? 2.2 : 0
+          const r = isAct ? 4 : pt.degraded || pt.compacted ? 3.2 : timeline.length <= 24 ? 2.2 : 0
+          const hitLeft = i === 0 ? padL : (xOf(i - 1) + cx) / 2
+          const hitRight = i === timeline.length - 1 ? width - padR : (cx + xOf(i + 1)) / 2
+          const hitW = Math.max(2, hitRight - hitLeft)
           return h('g', {
             key: pt.stepIndex,
-            onMouseEnter: () => setHoverIdx(i),
-            onMouseLeave: () => setHoverIdx((p) => (p === i ? null : p)),
+            onPointerEnter: (e) => { if (e && e.pointerType === 'mouse') setHoverIdx(i) },
+            onPointerLeave: (e) => { if (e && e.pointerType === 'mouse') setHoverIdx((p) => (p === i ? null : p)) },
+            onClick: () => setPinnedIdx((p) => (p === i ? null : i)),
             style: { cursor: 'pointer' },
           },
-            h('circle', { cx, cy, r: 8, fill: 'transparent' }),
-            r > 0 ? h('circle', { cx, cy, r, fill, stroke: '#ffffff', strokeWidth: isHov ? 1.2 : 0 }) : null,
+            h('rect', { x: hitLeft, y: padT, width: hitW, height: plotH, fill: 'transparent' }),
+            r > 0 ? h('circle', { cx, cy, r, fill, stroke: '#ffffff', strokeWidth: isAct ? 1.2 : 0 }) : null,
           )
         }),
-        h('text', { x: padL, y: height - 4, fontSize: 9, fill: 'var(--dsw-alias-label-tertiary, #9ca3af)' }, '#1'),
-        h('text', { x: width - padR, y: height - 4, fontSize: 9, textAnchor: 'end', fill: 'var(--dsw-alias-label-tertiary, #9ca3af)' }, `#${timeline.length}`),
+        h('text', { x: padL, y: height - 4, fontSize: 9.5, fill: 'var(--dsw-alias-label-tertiary, #9ca3af)' }, '#1'),
+        h('text', { x: width - padR, y: height - 4, fontSize: 9.5, textAnchor: 'end', fill: 'var(--dsw-alias-label-tertiary, #9ca3af)' }, `#${timeline.length}`),
       ),
       active
         ? h('div', {

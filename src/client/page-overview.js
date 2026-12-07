@@ -1,4 +1,4 @@
-function createOverviewPage({ React, h, rpc, charts }) {
+function createOverviewPage({ React, h, rpc, charts, useIsMobile }) {
   const { t, fmtTokens, fmtExact, fmtDuration, fmtMoney, fmtTime, sourceBadge, CURRENCY_META } = rpc
   const { HeatmapChart, TrendBarChart } = charts
 
@@ -12,6 +12,7 @@ function createOverviewPage({ React, h, rpc, charts }) {
     const [search, setSearch] = React.useState('')
     const [sortBy, setSortBy] = React.useState('updatedAt')
     const [page, setPage] = React.useState(1)
+    const isMobile = typeof useIsMobile === 'function' ? useIsMobile(767) : false
 
     const currency = (settings && settings.currency) || 'USD'
     const cMeta = CURRENCY_META[currency] || CURRENCY_META.USD
@@ -97,7 +98,7 @@ function createOverviewPage({ React, h, rpc, charts }) {
           ),
         ),
         filters.range === 'custom'
-          ? h(React.Fragment, null,
+          ? h('div', { className: 'dsh-agu-date-range' },
               h('input', {
                 type: 'date',
                 className: 'dsh-agu-input',
@@ -114,7 +115,7 @@ function createOverviewPage({ React, h, rpc, charts }) {
             )
           : null,
         h('select', {
-          className: 'dsh-agu-select',
+          className: 'dsh-agu-select dsh-agu-filter-select',
           value: filters.source,
           onChange: (e) => setFilters((f) => ({ ...f, source: e.target.value })),
         },
@@ -124,7 +125,7 @@ function createOverviewPage({ React, h, rpc, charts }) {
           h('option', { value: 'cli' }, t('Local agy CLI', '本机独立 agy CLI')),
         ),
         h('select', {
-          className: 'dsh-agu-select',
+          className: 'dsh-agu-select dsh-agu-filter-select',
           value: filters.accountId,
           onChange: (e) => setFilters((f) => ({ ...f, accountId: e.target.value })),
         },
@@ -132,7 +133,7 @@ function createOverviewPage({ React, h, rpc, charts }) {
           filtersMeta.accounts.map((a) => h('option', { key: a.id, value: a.id }, a.label)),
         ),
         h('select', {
-          className: 'dsh-agu-select',
+          className: 'dsh-agu-select dsh-agu-filter-select',
           value: filters.model,
           onChange: (e) => setFilters((f) => ({ ...f, model: e.target.value })),
         },
@@ -169,14 +170,14 @@ function createOverviewPage({ React, h, rpc, charts }) {
           h('div', { className: 'dsh-agu-kpi-val' }, tc ? fmtTokens(tc.todayTokens) : '—'),
           h('div', { className: 'dsh-agu-kpi-sub' }, todaySubline),
         ),
-        h('div', { className: 'dsh-agu-card' },
+        h('div', { className: 'dsh-agu-card dsh-agu-kpi-wide' },
           h('div', { className: 'dsh-agu-kpi-label' }, t('Total Tokens', '筛选期总 Token')),
           h('div', { className: 'dsh-agu-kpi-val', title: kpis ? fmtExact(kpis.totalTokens) : '' }, kpis ? fmtTokens(kpis.totalTokens) : '—'),
           kpis
             ? h('div', { className: 'dsh-agu-stack-bar', style: { height: 5, margin: '6px 0 4px' } },
-                h('div', { className: 'dsh-agu-stack-seg', style: { width: `${inpPct}%`, background: '#3b82f6' }, title: `${t('Input', '输入')}: ${fmtTokens(kpis.inputTokens)}` }),
-                h('div', { className: 'dsh-agu-stack-seg', style: { width: `${cachePct}%`, background: '#10b981' }, title: `${t('Cache', '缓存')}: ${fmtTokens(kpis.cachedReadTokens)}` }),
-                h('div', { className: 'dsh-agu-stack-seg', style: { width: `${outPct}%`, background: '#f59e0b' }, title: `${t('Output', '输出')}: ${fmtTokens(kpis.outputTokens)}` }),
+                inpPct > 0 ? h('div', { className: 'dsh-agu-stack-seg', style: { width: `${inpPct}%`, background: '#3b82f6' }, title: `${t('Input', '输入')}: ${fmtTokens(kpis.inputTokens)}` }) : null,
+                cachePct > 0 ? h('div', { className: 'dsh-agu-stack-seg', style: { width: `${cachePct}%`, background: '#10b981' }, title: `${t('Cache', '缓存')}: ${fmtTokens(kpis.cachedReadTokens)}` }) : null,
+                outPct > 0 ? h('div', { className: 'dsh-agu-stack-seg', style: { width: `${outPct}%`, background: '#f59e0b' }, title: `${t('Output', '输出')}: ${fmtTokens(kpis.outputTokens)}` }) : null,
               )
             : null,
           h('div', { className: 'dsh-agu-kpi-sub' },
@@ -253,7 +254,7 @@ function createOverviewPage({ React, h, rpc, charts }) {
               ),
             ),
           ),
-          h(TrendBarChart, { points: (data && data.trend && data.trend.points) || [], metric: trendMetric }),
+          h(TrendBarChart, { points: (data && data.trend && data.trend.points) || [], metric: trendMetric, isMobile }),
         ),
 
         h('div', { className: 'dsh-agu-card' },
@@ -267,7 +268,7 @@ function createOverviewPage({ React, h, rpc, charts }) {
                   h('div', { key: `${p.projectPath || p.projectName}-${idx}`, className: 'dsh-agu-child-row' },
                     h('div', { className: 'dsh-agu-child-top' },
                       h('span', {
-                        style: { fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
+                        style: { fontWeight: 500, minWidth: 0, flex: '1 1 auto', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' },
                         title: p.projectPath || p.projectName,
                       }, `${idx + 1}. ${p.projectName}`),
                       h('span', { style: { fontVariantNumeric: 'tabular-nums', flexShrink: 0 } },
@@ -284,18 +285,17 @@ function createOverviewPage({ React, h, rpc, charts }) {
         ),
       ),
 
-      // B7 Full Historical Session Archive Table
+      // B7 Full Historical Session Archive Table (responsive mobile cards on <= 720px)
       h('div', { className: 'dsh-agu-card' },
-        h('div', { className: 'dsh-agu-card-title', style: { flexWrap: 'wrap' } },
+        h('div', { className: 'dsh-agu-card-title' },
           h('span', null, `${t('Session Archive', '历史会话档案')} (${(data && data.totalSessions) || 0})`),
-          h('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
+          h('div', { className: 'dsh-agu-card-controls' },
             h('input', {
               type: 'search',
-              className: 'dsh-agu-input',
+              className: 'dsh-agu-input dsh-agu-filter-search',
               placeholder: t('Search title, project, model…', '搜索会话标题、项目、模型…'),
               value: search,
               onChange: (e) => setSearch(e.target.value),
-              style: { width: 220 },
             }),
             h('select', {
               className: 'dsh-agu-select',
@@ -311,54 +311,112 @@ function createOverviewPage({ React, h, rpc, charts }) {
           ),
         ),
         data && data.sessions && data.sessions.length > 0
-          ? h('div', { className: 'dsh-agu-table-wrap' },
-              h('table', { className: 'dsh-agu-table' },
-                h('thead', null,
-                  h('tr', null,
-                    h('th', null, t('Session', '会话标题')),
-                    h('th', null, t('Project', '项目')),
-                    h('th', null, t('Source', '来源')),
-                    h('th', null, t('Model', '模型')),
-                    h('th', null, t('Account', '账号')),
-                    h('th', { className: 'dsh-agu-num' }, 'Tokens'),
-                    h('th', { className: 'dsh-agu-num' }, t('Context', '上下文')),
-                    h('th', { className: 'dsh-agu-num' }, t('Cache', '命中率')),
-                    h('th', { className: 'dsh-agu-num' }, t('Calls', '调用')),
-                    h('th', { className: 'dsh-agu-num' }, t('Est. Cost', '参考费')),
-                    h('th', { className: 'dsh-agu-num' }, t('Updated', '更新时间')),
+          ? isMobile
+            ? h('div', { className: 'dsh-agu-mcard-list', 'data-agy-mobile-cards': 'sessions' },
+                data.sessions.map((s) => {
+                  const sb = sourceBadge(s.source)
+                  const clickable = Boolean(s.dshSessionId && typeof openSession === 'function')
+                  return h('div', {
+                    key: s.id,
+                    className: `dsh-agu-mcard${clickable ? ' dsh-agu-mcard-click' : ''}`,
+                    role: clickable ? 'button' : undefined,
+                    tabIndex: clickable ? 0 : undefined,
+                    onClick: clickable ? () => openSession(s.dshSessionId) : undefined,
+                    onKeyDown: clickable
+                      ? (e) => {
+                          if (e.target !== e.currentTarget) return
+                          if (e.key === 'Enter' || e.key === ' ') {
+                            e.preventDefault()
+                            openSession(s.dshSessionId)
+                          }
+                        }
+                      : undefined,
+                  },
+                    h('div', { className: 'dsh-agu-mcard-head' },
+                      h('div', { className: 'dsh-agu-mcard-title' }, s.title),
+                      h('div', { className: 'dsh-agu-mcard-badges' },
+                        h('span', { className: sb.cls }, sb.text),
+                        s.degradedCalls > 0
+                          ? h('span', { className: 'dsh-agu-badge dsh-agu-badge-danger' }, `${t('Deg', '降级')} ${s.degradedCalls}`)
+                          : null,
+                        clickable ? h('span', { className: 'dsh-agu-mcard-chevron', 'aria-hidden': true }, '›') : null,
+                      ),
+                    ),
+                    h('div', { className: 'dsh-agu-mcard-meta' },
+                      s.projectName ? h('span', null, s.projectName) : null,
+                      h('span', null, s.modelLabel || s.model),
+                      s.accountLabel ? h('span', null, s.accountLabel) : null,
+                      h('span', { style: { marginLeft: 'auto' } }, fmtTime(s.updatedAt)),
+                    ),
+                    h('div', { className: 'dsh-agu-mcard-stats' },
+                      h('div', { className: 'dsh-agu-mcard-stat' },
+                        h('span', { className: 'dsh-agu-mcard-stat-k' }, 'Tokens'),
+                        h('span', { className: 'dsh-agu-mcard-stat-v' }, fmtTokens(s.totalTokens)),
+                      ),
+                      h('div', { className: 'dsh-agu-mcard-stat' },
+                        h('span', { className: 'dsh-agu-mcard-stat-k' }, t('Context', '上下文')),
+                        h('span', { className: 'dsh-agu-mcard-stat-v' }, `${fmtTokens(s.contextUsed)} (${s.contextPct}%)`),
+                      ),
+                      h('div', { className: 'dsh-agu-mcard-stat' },
+                        h('span', { className: 'dsh-agu-mcard-stat-k' }, t('Cache / Calls', '命中率 / 调用')),
+                        h('span', { className: 'dsh-agu-mcard-stat-v' }, `${s.cacheHitPct}% · ${s.calls}${t(' calls', '次')}`),
+                      ),
+                      h('div', { className: 'dsh-agu-mcard-stat' },
+                        h('span', { className: 'dsh-agu-mcard-stat-k' }, t('Est. Cost', '参考费')),
+                        h('span', { className: 'dsh-agu-mcard-stat-v' }, fmtMoney(s.estCostUsd, sym, rate)),
+                      ),
+                    ),
+                  )
+                }),
+              )
+            : h('div', { className: 'dsh-agu-table-wrap' },
+                h('table', { className: 'dsh-agu-table' },
+                  h('thead', null,
+                    h('tr', null,
+                      h('th', null, t('Session', '会话标题')),
+                      h('th', null, t('Project', '项目')),
+                      h('th', null, t('Source', '来源')),
+                      h('th', null, t('Model', '模型')),
+                      h('th', null, t('Account', '账号')),
+                      h('th', { className: 'dsh-agu-num' }, 'Tokens'),
+                      h('th', { className: 'dsh-agu-num' }, t('Context', '上下文')),
+                      h('th', { className: 'dsh-agu-num' }, t('Cache', '命中率')),
+                      h('th', { className: 'dsh-agu-num' }, t('Calls', '调用')),
+                      h('th', { className: 'dsh-agu-num' }, t('Est. Cost', '参考费')),
+                      h('th', { className: 'dsh-agu-num' }, t('Updated', '更新时间')),
+                    ),
+                  ),
+                  h('tbody', null,
+                    data.sessions.map((s) => {
+                      const sb = sourceBadge(s.source)
+                      const clickable = Boolean(s.dshSessionId && typeof openSession === 'function')
+                      return h('tr', {
+                        key: s.id,
+                        className: clickable ? 'dsh-agu-row-click' : undefined,
+                        title: clickable ? t('Click to open conversation', '点击跳回该对话') : undefined,
+                        onClick: clickable ? () => openSession(s.dshSessionId) : undefined,
+                      },
+                        h('td', { style: { maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 } },
+                          s.title,
+                          s.degradedCalls > 0
+                            ? h('span', { className: 'dsh-agu-badge dsh-agu-badge-danger', style: { marginLeft: 6 } }, `${t('Deg', '降级')} ${s.degradedCalls}`)
+                            : null,
+                        ),
+                        h('td', { style: { maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: s.projectPath }, s.projectName),
+                        h('td', null, h('span', { className: sb.cls }, sb.text)),
+                        h('td', { style: { whiteSpace: 'nowrap' } }, s.modelLabel || s.model),
+                        h('td', { style: { whiteSpace: 'nowrap' } }, s.accountLabel),
+                        h('td', { className: 'dsh-agu-num', title: fmtExact(s.totalTokens) }, fmtTokens(s.totalTokens)),
+                        h('td', { className: 'dsh-agu-num' }, `${fmtTokens(s.contextUsed)} (${s.contextPct}%)`),
+                        h('td', { className: 'dsh-agu-num' }, `${s.cacheHitPct}%`),
+                        h('td', { className: 'dsh-agu-num' }, s.calls),
+                        h('td', { className: 'dsh-agu-num' }, fmtMoney(s.estCostUsd, sym, rate)),
+                        h('td', { className: 'dsh-agu-num', style: { color: 'var(--dsw-alias-label-secondary, #9ca3af)' } }, fmtTime(s.updatedAt)),
+                      )
+                    }),
                   ),
                 ),
-                h('tbody', null,
-                  data.sessions.map((s) => {
-                    const sb = sourceBadge(s.source)
-                    const clickable = Boolean(s.dshSessionId && typeof openSession === 'function')
-                    return h('tr', {
-                      key: s.id,
-                      className: clickable ? 'dsh-agu-row-click' : undefined,
-                      title: clickable ? t('Click to open conversation', '点击跳回该对话') : undefined,
-                      onClick: clickable ? () => openSession(s.dshSessionId) : undefined,
-                    },
-                      h('td', { style: { maxWidth: 230, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 } },
-                        s.title,
-                        s.degradedCalls > 0
-                          ? h('span', { className: 'dsh-agu-badge dsh-agu-badge-danger', style: { marginLeft: 6 } }, `${t('Deg', '降级')} ${s.degradedCalls}`)
-                          : null,
-                      ),
-                      h('td', { style: { maxWidth: 120, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }, title: s.projectPath }, s.projectName),
-                      h('td', null, h('span', { className: sb.cls }, sb.text)),
-                      h('td', { style: { whiteSpace: 'nowrap' } }, s.modelLabel || s.model),
-                      h('td', { style: { whiteSpace: 'nowrap' } }, s.accountLabel),
-                      h('td', { className: 'dsh-agu-num', title: fmtExact(s.totalTokens) }, fmtTokens(s.totalTokens)),
-                      h('td', { className: 'dsh-agu-num' }, `${fmtTokens(s.contextUsed)} (${s.contextPct}%)`),
-                      h('td', { className: 'dsh-agu-num' }, `${s.cacheHitPct}%`),
-                      h('td', { className: 'dsh-agu-num' }, s.calls),
-                      h('td', { className: 'dsh-agu-num' }, fmtMoney(s.estCostUsd, sym, rate)),
-                      h('td', { className: 'dsh-agu-num', style: { color: 'var(--dsw-alias-label-secondary, #9ca3af)' } }, fmtTime(s.updatedAt)),
-                    )
-                  }),
-                ),
-              ),
-            )
+              )
           : h('div', { className: 'dsh-agu-empty' }, loading ? t('Loading usage data…', '正在加载用量数据…') : t('No matching sessions found', '暂无匹配的历史会话')),
         data && data.totalSessions > (data.pageSize || 20)
           ? h('div', { className: 'dsh-agu-pager' },

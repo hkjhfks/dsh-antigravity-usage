@@ -84,7 +84,7 @@ function createQuotaPage({ React, h, rpc }) {
             h('div', { key: acc.id, className: 'dsh-agu-card', style: { display: 'flex', flexDirection: 'column', gap: 12 } },
               // Account header
               h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 8 } },
-                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' } },
+                h('div', { style: { display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', minWidth: 0 } },
                   h('span', { style: { fontWeight: 600, fontSize: 15 } }, acc.label),
                   acc.email ? h('span', { className: 'dsh-agu-pop-sub' }, acc.email) : null,
                   acc.subscriptionName || acc.subscriptionTier
@@ -123,18 +123,18 @@ function createQuotaPage({ React, h, rpc }) {
                           const est = b.tokenEstimate
                           const countdown = b.resetTime ? fmtCountdown(b.resetTime) : ''
 
-                          return h('div', { key: b.id, style: { display: 'flex', flexDirection: 'column', gap: 4 } },
-                            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6 } },
+                          return h('div', { key: b.id, style: { display: 'flex', flexDirection: 'column', gap: 4, minWidth: 0 } },
+                            h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 6px' } },
                               h('span', { style: { fontWeight: 500, fontSize: 12.5 } }, windowTitle(b)),
-                              h('div', { style: { display: 'flex', alignItems: 'center', gap: 6 } },
+                              h('div', { style: { display: 'flex', alignItems: 'center', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 5 } },
                                 b.paused
                                   ? h('span', { className: 'dsh-agu-badge dsh-agu-badge-warn' }, t('Paused (Weekly Exhausted)', '周额度耗尽已暂停'))
                                   : h('span', {
+                                      className: b.lowAlert ? 'dsh-agu-text-danger' : undefined,
                                       style: {
                                         fontWeight: 700,
                                         fontSize: 13.5,
                                         fontVariantNumeric: 'tabular-nums',
-                                        color: b.lowAlert ? '#ef4444' : undefined,
                                       },
                                     }, `${pctNum}%`),
                                 b.lowAlert ? h('span', { className: 'dsh-agu-badge dsh-agu-badge-danger' }, t('Low ≤10%', '低额度告警')) : null,
@@ -163,7 +163,7 @@ function createQuotaPage({ React, h, rpc }) {
                                     : t('No reset scheduled', '未开始计时'),
                               ),
                               b.pace && b.pace.available && b.pace.estRunoutMs
-                                ? h('span', { style: { color: '#f59e0b' } }, `${t('Est. runout', '按当前速率预计耗尽')}: ${fmtDuration(b.pace.estRunoutMs)}`)
+                                ? h('span', { className: 'dsh-agu-text-warn' }, `${t('Est. runout', '按当前速率预计耗尽')}: ${fmtDuration(b.pace.estRunoutMs)}`)
                                 : null,
                             ),
 
@@ -217,7 +217,7 @@ function createQuotaPage({ React, h, rpc }) {
                                             est.estRemainingCostUsd != null && est.estTotalCostUsd != null
                                               ? h('span', null,
                                                   `${t('Est. API Quota', 'API 预估额度')}: `,
-                                                  h('strong', { style: b.lowAlert ? { color: '#ef4444' } : undefined }, `~${fmtUsd(est.estRemainingCostUsd)}`),
+                                                  h('strong', { className: b.lowAlert ? 'dsh-agu-text-danger' : undefined }, `~${fmtUsd(est.estRemainingCostUsd)}`),
                                                   ` / ~${fmtUsd(est.estTotalCostUsd)}`,
                                                 )
                                               : h('span', { className: 'dsh-agu-pop-sub' }, `${t('Est. API Quota', 'API 预估额度')}: —`),

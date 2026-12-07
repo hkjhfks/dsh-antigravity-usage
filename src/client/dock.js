@@ -26,24 +26,70 @@ function createDockComponents({ React, ReactDOM, h, rpc }) {
     return state
   }
 
+  const useIsoLayoutEffect =
+    typeof window !== 'undefined' && typeof React.useLayoutEffect === 'function'
+      ? React.useLayoutEffect
+      : React.useEffect
+
   function calcPopoverStyle(anchorEl, popWidth = 310) {
     if (!anchorEl || typeof window === 'undefined') {
       return { bottom: 56, left: 16 }
     }
-    const rect = anchorEl.getBoundingClientRect()
+    const docEl = typeof document !== 'undefined' ? document.documentElement : null
+    const layoutW = (docEl && docEl.clientWidth) || window.innerWidth || 360
+    const layoutH = (docEl && docEl.clientHeight) || window.innerHeight || 640
+    const vv = window.visualViewport
+    const visLeft = vv ? vv.offsetLeft : 0
+    const visTop = vv ? vv.offsetTop : 0
+    const visW = vv && vv.width ? vv.width : layoutW
+    const visH = vv && vv.height ? vv.height : layoutH
+    const visRight = visLeft + visW
+    const visBottom = visTop + visH
+
     const margin = 10
-    const left = Math.max(margin, Math.min(window.innerWidth - popWidth - margin, rect.left + rect.width / 2 - popWidth / 2))
-    const bottom = Math.max(margin, window.innerHeight - rect.top + 8)
-    return { left: Math.round(left), bottom: Math.round(bottom), width: popWidth }
+    const topSafe = 12
+    const effectiveWidth = Math.min(popWidth, Math.max(200, Math.floor(visW - margin * 2)))
+    const rect = anchorEl.getBoundingClientRect()
+    const minLeft = visLeft + margin
+    const maxLeft = Math.max(minLeft, visRight - effectiveWidth - margin)
+    const left = Math.max(minLeft, Math.min(maxLeft, rect.left + rect.width / 2 - effectiveWidth / 2))
+
+    const spaceAbove = rect.top - (visTop + topSafe) - 8
+    const spaceBelow = visBottom - rect.bottom - margin - 8
+
+    if (spaceAbove < 180 && spaceBelow > spaceAbove) {
+      return {
+        left: Math.round(left),
+        top: Math.max(Math.round(visTop + topSafe), Math.round(rect.bottom + 8)),
+        width: effectiveWidth,
+        maxHeight: Math.max(80, Math.floor(spaceBelow)),
+      }
+    }
+    const bottom = Math.max(layoutH - visBottom + margin, layoutH - rect.top + 8)
+    return {
+      left: Math.round(left),
+      bottom: Math.round(bottom),
+      width: effectiveWidth,
+      maxHeight: Math.max(80, Math.floor(spaceAbove)),
+    }
+  }
+
+  function samePos(a, b) {
+    if (!a || !b) return false
+    return a.left === b.left && a.top === b.top && a.bottom === b.bottom && a.width === b.width && a.maxHeight === b.maxHeight
   }
 
   function DockPopover({ open, anchorRef, onClose, title, subtitle, children }) {
     const popRef = React.useRef(null)
     const [pos, setPos] = React.useState(() => calcPopoverStyle(anchorRef.current))
 
-    React.useEffect(() => {
+    useIsoLayoutEffect(() => {
       if (!open) return undefined
-      setPos(calcPopoverStyle(anchorRef.current))
+      const syncPos = () => {
+        const next = calcPopoverStyle(anchorRef.current)
+        setPos((prev) => (samePos(prev, next) ? prev : next))
+      }
+      syncPos()
       const onPointerDown = (e) => {
         if (popRef.current && popRef.current.contains(e.target)) return
         if (anchorRef.current && anchorRef.current.contains(e.target)) return
@@ -52,14 +98,28 @@ function createDockComponents({ React, ReactDOM, h, rpc }) {
       const onKeyDown = (e) => {
         if (e.key === 'Escape') onClose()
       }
-      const onReposition = () => setPos(calcPopoverStyle(anchorRef.current))
+      const onScroll = (e) => {
+        if (popRef.current && e && e.target && popRef.current.contains(e.target)) return
+        syncPos()
+      }
       document.addEventListener('pointerdown', onPointerDown, true)
       document.addEventListener('keydown', onKeyDown, true)
-      window.addEventListener('resize', onReposition)
+      window.addEventListener('resize', syncPos)
+      window.addEventListener('scroll', onScroll, true)
+      const vv = typeof window !== 'undefined' ? window.visualViewport : null
+      if (vv && typeof vv.addEventListener === 'function') {
+        vv.addEventListener('resize', syncPos)
+        vv.addEventListener('scroll', syncPos)
+      }
       return () => {
         document.removeEventListener('pointerdown', onPointerDown, true)
         document.removeEventListener('keydown', onKeyDown, true)
-        window.removeEventListener('resize', onReposition)
+        window.removeEventListener('resize', syncPos)
+        window.removeEventListener('scroll', onScroll, true)
+        if (vv && typeof vv.removeEventListener === 'function') {
+          vv.removeEventListener('resize', syncPos)
+          vv.removeEventListener('scroll', syncPos)
+        }
       }
     }, [open, anchorRef, onClose])
 
@@ -152,13 +212,29 @@ function createDockComponents({ React, ReactDOM, h, rpc }) {
     const hasStats = !!(d && d.active && d.calls > 0)
     const totalMs = hasStats ? d.llmMs + d.toolMs : 0
     const speedText = hasStats && d.streamTps > 0 ? `${d.streamTps} tok/s` : hasStats && d.wallTps > 0 ? `${d.wallTps} tok/s` : ''
-    const actLabel = hasStats
-      ? `${d.calls}${t(' steps', '步')}${totalMs > 0 ? ` · ${fmtDuration(totalMs)}` : ''}${speedText ? ` · ${speedText}` : ''}`
-      : t('Antigravity ready', 'Antigravity 就绪')
+    const speedCompact = hasStats && d.streamTps > 0 ? `${d.streamTps} t/s` : hasStats && d.wallTps > 0 ? `${d.wallTps} t/s` : ''
+    const actNode = hasStats
+      ? h('span', { className: 'dsh-agu-pill-text' },
+          `${d.calls}${t(' steps', '步')}`,
+          totalMs > 0
+            ? speedText
+              ? h('span', { className: 'dsh-agu-pill-extra' }, ` · ${fmtDuration(totalMs)}`)
+              : ` · ${fmtDuration(totalMs)}`
+            : null,
+          speedCompact ? ` · ${speedCompact}` : null,
+        )
+      : h('span', { className: 'dsh-agu-pill-text' },
+          'Antigravity',
+          h('span', { className: 'dsh-agu-pill-extra' }, t(' ready', ' 就绪')),
+        )
 
-    const usageLabel = hasStats
-      ? `${fmtTokens(d.usage.total)} · ${t('Hit', '缓存')} ${d.usage.cacheHitPct}%`
-      : '0 tok'
+    const usageNode = hasStats
+      ? h('span', { className: 'dsh-agu-pill-text' },
+          `${fmtTokens(d.usage.total)} · `,
+          h('span', { className: 'dsh-agu-pill-extra' }, `${t('Hit', '缓存')} `),
+          `${d.usage.cacheHitPct}%`,
+        )
+      : h('span', { className: 'dsh-agu-pill-text' }, '0 tok')
 
     const ctxPct = hasStats ? Math.min(100, Math.max(0, d.context.pct || 0)) : 0
     const ctxPctDisplay = `${Math.round(ctxPct)}%`
@@ -178,10 +254,12 @@ function createDockComponents({ React, ReactDOM, h, rpc }) {
         'aria-haspopup': 'dialog',
         'aria-expanded': openPop === 'activity',
         onClick: () => toggle('activity'),
-        title: t('Antigravity real step activity & speed', 'Antigravity 真实步数、耗时与速度'),
+        title: hasStats
+          ? `${d.calls}${t(' steps', '步')}${totalMs > 0 ? ` · ${fmtDuration(totalMs)}` : ''}${speedText ? ` · ${speedText}` : ''}`
+          : t('Antigravity real step activity & speed', 'Antigravity 真实步数、耗时与速度'),
       },
         h(GaugeIcon),
-        h('span', null, actLabel),
+        actNode,
       ),
       h(DockPopover, {
         open: openPop === 'activity',
@@ -217,10 +295,12 @@ function createDockComponents({ React, ReactDOM, h, rpc }) {
         'aria-haspopup': 'dialog',
         'aria-expanded': openPop === 'usage',
         onClick: () => toggle('usage'),
-        title: t('Antigravity real token billing & cache hit', 'Antigravity 真实 Token 消耗与缓存命中率'),
+        title: hasStats
+          ? `${fmtTokens(d.usage.total)} · ${t('Hit', '缓存')} ${d.usage.cacheHitPct}%`
+          : t('Antigravity real token billing & cache hit', 'Antigravity 真实 Token 消耗与缓存命中率'),
       },
         h(DatabaseIcon),
-        h('span', null, usageLabel),
+        usageNode,
         hasStats && d.degradedCalls > 0
           ? h('span', { className: 'dsh-agu-dot-alert', title: t('Degraded route signal detected', '检测到 ACP 降级线路信号') })
           : null,
@@ -336,7 +416,7 @@ function createDockComponents({ React, ReactDOM, h, rpc }) {
           h('button', {
             type: 'button',
             className: 'dsh-agu-btn dsh-agu-btn-primary dsh-agu-btn-sm',
-            style: { flex: 1 },
+            style: { flex: '1 1 130px' },
             onClick: () => {
               setOpenPop(null)
               if (typeof props.openContextInspector === 'function') props.openContextInspector()
@@ -345,6 +425,7 @@ function createDockComponents({ React, ReactDOM, h, rpc }) {
           h('button', {
             type: 'button',
             className: 'dsh-agu-btn dsh-agu-btn-sm',
+            style: { flex: '1 1 110px' },
             onClick: () => {
               setOpenPop(null)
               if (typeof props.openUsageCenter === 'function') props.openUsageCenter()

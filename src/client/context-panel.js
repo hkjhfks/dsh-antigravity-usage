@@ -87,18 +87,19 @@ function createContextPanel({ React, h, rpc, charts }) {
 
     const searchLower = search.trim().toLowerCase()
     const badge = effective && effective.source !== 'fallback' ? sourceBadge(effective.source) : { text: 'DSH Fallback', cls: 'dsh-agu-badge' }
+    const activeKey = hoverKey || expandedKey
 
     return h('div', { className: 'dsh-agu-side' },
       // Top header
-      h('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 } },
-        h('div', null,
+      h('div', { className: 'dsh-agu-side-head' },
+        h('div', { style: { minWidth: 0, flex: '1 1 160px' } },
           h('div', { style: { fontWeight: 600, fontSize: 14 } }, t('Context Inspector', '上下文构成解剖')),
-          h('div', { style: { display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 } },
+          h('div', { style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '4px 6px', marginTop: 3 } },
             h('span', { className: badge.cls }, badge.text),
             effective && effective.modelLabel ? h('span', { className: 'dsh-agu-pop-sub' }, effective.modelLabel) : null,
           ),
         ),
-        h('div', { style: { display: 'flex', gap: 6 } },
+        h('div', { style: { display: 'flex', gap: 6, flexShrink: 0 } },
           h('button', { type: 'button', className: 'dsh-agu-btn dsh-agu-btn-sm', disabled: loading, onClick: load },
             loading ? '…' : t('Refresh', '刷新'),
           ),
@@ -115,7 +116,7 @@ function createContextPanel({ React, h, rpc, charts }) {
       // Summary card + G1 stacked bar
       effective
         ? h('div', { className: 'dsh-agu-card', style: { padding: '12px 14px' } },
-            h('div', { style: { display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' } },
+            h('div', { style: { display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: '4px 8px' } },
               h('span', { style: { fontSize: 18, fontWeight: 700, fontVariantNumeric: 'tabular-nums' } }, `${effective.pct}%`),
               h('span', { className: 'dsh-agu-pop-sub', style: { fontVariantNumeric: 'tabular-nums' } },
                 `${fmtExact(effective.used)} / ${fmtTokens(effective.max)}`,
@@ -124,19 +125,19 @@ function createContextPanel({ React, h, rpc, charts }) {
             h('div', { className: 'dsh-agu-stack-bar', style: { height: 10 } },
               effective.groups.length > 0
                 ? effective.groups.map((g, idx) => {
-                    const dimmed = hoverKey && hoverKey !== g.key
+                    const dimmed = activeKey && activeKey !== g.key
                     return h('div', {
                       key: g.key,
                       className: 'dsh-agu-stack-seg',
                       style: {
                         width: `${Math.max(1.5, (g.tokens / Math.max(effective.used, 1)) * Math.min(100, effective.pct || 100))}%`,
                         background: groupColor(g.key, idx),
-                        opacity: dimmed ? 0.3 : 1,
+                        opacity: dimmed ? 0.35 : 1,
                         cursor: 'pointer',
                       },
                       title: `${g.label}: ${fmtExact(g.tokens)} (${g.pct}%)`,
-                      onMouseEnter: () => setHoverKey(g.key),
-                      onMouseLeave: () => setHoverKey(null),
+                      onPointerEnter: (e) => { if (e && e.pointerType === 'mouse') setHoverKey(g.key) },
+                      onPointerLeave: (e) => { if (e && e.pointerType === 'mouse') setHoverKey(null) },
                       onClick: () => setExpandedKey((cur) => (cur === g.key ? null : g.key)),
                     })
                   })
@@ -144,19 +145,19 @@ function createContextPanel({ React, h, rpc, charts }) {
             ),
             // Legend chips
             effective.groups.length > 0
-              ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px 10px', fontSize: 11.5 } },
+              ? h('div', { style: { display: 'flex', flexWrap: 'wrap', gap: '4px 8px', fontSize: 11.5 } },
                   effective.groups.map((g, idx) =>
-                    h('span', {
+                    h('button', {
                       key: g.key,
+                      type: 'button',
+                      className: 'dsh-agu-legend-btn',
+                      'aria-pressed': expandedKey === g.key,
                       style: {
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        cursor: 'pointer',
-                        opacity: hoverKey && hoverKey !== g.key ? 0.4 : 1,
+                        fontWeight: expandedKey === g.key ? 600 : 400,
+                        opacity: activeKey && activeKey !== g.key ? 0.45 : 1,
                       },
-                      onMouseEnter: () => setHoverKey(g.key),
-                      onMouseLeave: () => setHoverKey(null),
+                      onPointerEnter: (e) => { if (e && e.pointerType === 'mouse') setHoverKey(g.key) },
+                      onPointerLeave: (e) => { if (e && e.pointerType === 'mouse') setHoverKey(null) },
                       onClick: () => setExpandedKey((cur) => (cur === g.key ? null : g.key)),
                     },
                       h('span', { className: 'dsh-agu-swatch', style: { background: groupColor(g.key, idx) } }),
@@ -203,21 +204,23 @@ function createContextPanel({ React, h, rpc, charts }) {
               return h('div', {
                 key: g.key,
                 className: 'dsh-agu-side-group',
-                onMouseEnter: () => setHoverKey(g.key),
-                onMouseLeave: () => setHoverKey(null),
+                onPointerEnter: (e) => { if (e && e.pointerType === 'mouse') setHoverKey(g.key) },
+                onPointerLeave: (e) => { if (e && e.pointerType === 'mouse') setHoverKey(null) },
               },
                 h('button', {
                   type: 'button',
                   className: 'dsh-agu-side-group-head',
+                  'aria-expanded': isOpen,
                   onClick: () => setExpandedKey((cur) => (cur === g.key ? null : g.key)),
                 },
-                  h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 500 } },
+                  h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 7, fontWeight: 500, minWidth: 0, overflow: 'hidden' } },
                     h('span', { className: 'dsh-agu-swatch', style: { background: color } }),
-                    h('span', null, g.label),
-                    allChildren.length > 0 ? h('span', { className: 'dsh-agu-pop-sub' }, `(${allChildren.length})`) : null,
+                    h('span', { style: { overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } }, g.label),
+                    allChildren.length > 0 ? h('span', { className: 'dsh-agu-pop-sub', style: { flexShrink: 0 } }, `(${allChildren.length})`) : null,
                   ),
-                  h('span', { style: { fontVariantNumeric: 'tabular-nums', fontWeight: 600 } },
+                  h('span', { style: { display: 'inline-flex', alignItems: 'center', gap: 5, fontVariantNumeric: 'tabular-nums', fontWeight: 600, flexShrink: 0, whiteSpace: 'nowrap' } },
                     `${fmtTokens(g.tokens)} · ${g.pct}%`,
+                    h('span', { className: 'dsh-agu-mcard-chevron', 'aria-hidden': true }, isOpen ? '▾' : '▸'),
                   ),
                 ),
                 isOpen
