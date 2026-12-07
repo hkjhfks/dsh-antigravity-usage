@@ -1,0 +1,9 @@
+# Local unsanitized design notes (never uploaded)
+DESIGN.local.md
+
+# Dependencies & OS / temp artifacts
+node_modules/
+*.log
+*.tmp
+.DS_Store
+Thumbs.db
