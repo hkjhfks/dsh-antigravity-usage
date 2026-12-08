@@ -121,17 +121,31 @@ export interface UsageIndexerOptions {
   dataDir?: string
   getAcpRemote?: () => AntigravityAcpRemoteLike | undefined
   getSessionPersistence?: () => DshSessionPersistenceLike | undefined
+  now?: () => number
   log?: { info?(msg: string): void; warn?(msg: string): void }
 }
 
 const MIN_AGY_SCAN_INTERVAL_MS = 5_000
 const MIN_DSH_SCAN_INTERVAL_MS = 30_000
 
+/**
+ * DSH's JSONL persistence appends a global corpus SHA-256 (`:<64-hex>`) to
+ * legacy (<v4) session revisions (`dev:ino:size:mtimeNs:ctimeNs:<corpusHash>`),
+ * which changes whenever any active session writes an event. Normalize away that
+ * corpus hash so cache invalidation depends only on the session's own file state.
+ */
+export function normalizeDshSessionRevision(raw: unknown): string {
+  const rev = String(raw ?? '')
+  const match = /^(\d+:\d+:\d+:\d+:\d+):[0-9a-f]{64}$/i.exec(rev)
+  return match ? `${match[1]}:legacy` : rev
+}
+
 export class UsageIndexer {
   readonly storage: UsageStorage
   private readonly dshHome: string
   private readonly getAcpRemote: () => AntigravityAcpRemoteLike | undefined
   private readonly getSessionPersistence: () => DshSessionPersistenceLike | undefined
+  private readonly now: () => number
   private readonly log: { info?(msg: string): void; warn?(msg: string): void }
 
   private archive: ArchiveFileV1
@@ -154,6 +168,7 @@ export class UsageIndexer {
     this.storage = new UsageStorage(options.dataDir ?? join(this.dshHome, 'data', 'dsh-antigravity-usage'))
     this.getAcpRemote = options.getAcpRemote ?? (() => undefined)
     this.getSessionPersistence = options.getSessionPersistence ?? (() => undefined)
+    this.now = options.now ?? (() => Date.now())
     this.log = options.log ?? {}
 
     this.settings = this.storage.loadSettings()
@@ -350,7 +365,7 @@ export class UsageIndexer {
   }
 
   async ensureAgyFresh(force = false): Promise<void> {
-    const now = Date.now()
+    const now = this.now()
     if (!force && this.lastAgyScanAt > 0 && now - this.lastAgyScanAt < MIN_AGY_SCAN_INTERVAL_MS) {
       return
     }
@@ -365,7 +380,7 @@ export class UsageIndexer {
   }
 
   async ensureFresh(force = false): Promise<void> {
-    const now = Date.now()
+    const now = this.now()
     if (!force && this.lastScanAt > 0 && now - this.lastScanAt < MIN_AGY_SCAN_INTERVAL_MS) {
       return
     }
@@ -511,7 +526,7 @@ export class UsageIndexer {
       dirty = true
     }
 
-    this.lastAgyScanAt = Date.now()
+    this.lastAgyScanAt = this.now()
     if (dirty) this.persistArchiveSafe()
     return dirty
   }
@@ -539,9 +554,9 @@ export class UsageIndexer {
 
     const pending = snapshots.filter((snap) => {
       const sid = String(snap.header.id)
-      const rev = String(snap.revision ?? '')
+      const rev = normalizeDshSessionRevision(snap.revision)
       const cached = this.archive.dshSessions[sid]
-      return force || !cached || (rev.length > 0 && cached.revision !== rev)
+      return force || !cached || (rev.length > 0 && normalizeDshSessionRevision(cached.revision) !== rev)
     })
 
     // Prioritize ACP-linked sessions first (for fast title enrichment), then newest sessions first
@@ -632,7 +647,7 @@ export class UsageIndexer {
   }
 
   private async runIncrementalScan(force: boolean): Promise<void> {
-    const now = Date.now()
+    const now = this.now()
     // Step 1: Fast agy SQLite DB scan first (<200ms) so ACP analytics are ready immediately
     await this.ensureAgyFresh(force)
 
@@ -645,7 +660,7 @@ export class UsageIndexer {
 
     if (shouldScanDshNow) {
       const { remaining } = await this.runDshSessionBatch(force, { maxSessions: 6, timeBudgetMs: 350 })
-      this.lastDshScanAt = Date.now()
+      this.lastDshScanAt = this.now()
       if (remaining > 0) {
         this.scheduleBackgroundDshBackfill()
       }
@@ -653,7 +668,7 @@ export class UsageIndexer {
       this.scheduleBackgroundDshBackfill()
     }
 
-    this.lastScanAt = Date.now()
+    this.lastScanAt = this.now()
   }
 
   private collectActiveDataset(): {

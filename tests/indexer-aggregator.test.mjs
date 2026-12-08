@@ -4,7 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
-import { UsageIndexer } from '../lib/indexer.js'
+import { UsageIndexer, normalizeDshSessionRevision } from '../lib/indexer.js'
 
 function encodeVarint(num) {
   let n = BigInt(num)
@@ -216,6 +216,120 @@ describe('UsageIndexer & Aggregator end-to-end', () => {
       // Hydrogen (5k*1.5 + 45k*0.075 + 1k*7.5)/1e6 = 0.018375; Neon = 2x = 0.03675; sum = 0.055125
       assert.ok(Math.abs(est5h.cycleCostUsd - 0.0551) < 0.001)
       assert.ok(Math.abs(est5h.estTotalCostUsd - 0.5513) < 0.005, `expected clean 10x of $0.0551, got ${est5h.estTotalCostUsd}`)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  })
+
+  it('ignores global corpusRevision changes on legacy (<v4) DSH sessions while still re-indexing real file edits', async () => {
+    const hashA = 'a'.repeat(64)
+    const hashB = 'b'.repeat(64)
+    assert.equal(
+      normalizeDshSessionRevision(`64513:1525570:190233:1790315166904838605:1790315166904838605:${hashA}`),
+      '64513:1525570:190233:1790315166904838605:1790315166904838605:legacy',
+    )
+    assert.equal(
+      normalizeDshSessionRevision('64513:1527598:440623:1796688025634115868:1796688025634115868'),
+      '64513:1527598:440623:1796688025634115868:1796688025634115868',
+    )
+    assert.equal(normalizeDshSessionRevision('rev-1'), 'rev-1')
+
+    const root = mkdtempSync(join(tmpdir(), 'dsh-usage-rev-'))
+    try {
+      const dshHome = join(root, 'dsh-home')
+      mkdirSync(dshHome, { recursive: true })
+      const nowMs = Date.now()
+      const legacyCount = 10
+
+      let currentHash = hashA
+      let activeV4Size = 1000
+      let legacy0Size = 2000
+      let legacy1Migrated = false
+      const openCounts = new Map()
+
+      const makeEvents = (title, tokens) => [
+        { type: 'session/title', seq: 0, time: nowMs - 10_000, data: { title } },
+        { type: 'request/header', seq: 1, time: nowMs - 10_000, data: { header: { config: { provider: 'my-cpa', model: 'cn:deepseek-v4.1-flash' } } } },
+        { type: 'assistant/message', seq: 2, time: nowMs - 9_000, data: { turn: 1, step: 1, usage: { inputTokens: tokens, outputTokens: 100, cacheReadTokens: 0 } } },
+      ]
+
+      const mockPersistence = {
+        async list() {
+          const items = [
+            {
+              header: { id: 'session-active-v4', createdAt: nowMs - 1_000, cwd: '/root/proj' },
+              revision: `64513:900001:${activeV4Size}:1796707227960101897:1796707227960101897`,
+            },
+          ]
+          for (let i = 0; i < legacyCount; i += 1) {
+            const size = i === 0 ? legacy0Size : 2000 + i
+            const baseRev = `64513:${100000 + i}:${size}:1788195571903035060:1788195571903035060`
+            items.push({
+              header: { id: `legacy-${i}`, createdAt: nowMs - 86_400_000 - i * 1000, cwd: '/root/proj' },
+              revision: i === 1 && legacy1Migrated ? `64513:999001:3333:1796708000000000000:1796708000000000000` : `${baseRev}:${currentHash}`,
+            })
+          }
+          return items
+        },
+        async open(id) {
+          openCounts.set(id, (openCounts.get(id) || 0) + 1)
+          const evs =
+            id === 'session-active-v4'
+              ? makeEvents('Active V4', activeV4Size)
+              : id === 'legacy-0'
+                ? makeEvents('Legacy 0', legacy0Size)
+                : makeEvents(id, 500)
+          return {
+            async read(offset = 0, length = 500) {
+              return { events: evs.slice(offset, offset + length) }
+            },
+            async close() {},
+          }
+        },
+      }
+
+      let clockMs = nowMs
+      const indexer = new UsageIndexer({
+        dshHome,
+        getSessionPersistence: () => mockPersistence,
+        now: () => clockMs,
+      })
+
+      // Cold rebuild indexes initial 6 sessions synchronously, then drains remaining 5 in background backfill
+      const rebuilt = await indexer.rebuildIndex()
+      assert.equal(rebuilt.indexedDshSessions, 6)
+      assert.equal(rebuilt.backfillPending, 5)
+      for (let attempt = 0; attempt < 20; attempt += 1) {
+        const snap = await indexer.getOverview({ range: 'all' })
+        if (snap.backfillPending === 0) break
+        await new Promise((r) => setTimeout(r, 100))
+      }
+      const afterCold = await indexer.getOverview({ range: 'all' })
+      assert.equal(afterCold.backfillPending, 0)
+      assert.equal(indexer.getIndexStats().indexedDshSessions, 1 + legacyCount)
+      openCounts.clear()
+
+      // Active v4 session updates after 30s cooldown -> corpusRevision hash flips from hashA to hashB for all 10 legacy sessions
+      clockMs += 31_000
+      activeV4Size = 1500
+      currentHash = hashB
+      const ov1 = await indexer.getOverview({ range: 'all' })
+      assert.equal(ov1.backfillPending, 0)
+      assert.equal(openCounts.get('session-active-v4'), 1)
+      for (let i = 0; i < legacyCount; i += 1) {
+        assert.equal(openCounts.get(`legacy-${i}`) ?? 0, 0, `legacy-${i} should not re-read when only corpusHash changed`)
+      }
+
+      // A genuine edit to legacy-0 (size changes) and migration of legacy-1 to v4 after 30s cooldown MUST trigger re-indexing
+      openCounts.clear()
+      clockMs += 31_000
+      legacy0Size = 2500
+      legacy1Migrated = true
+      const ov2 = await indexer.getOverview({ range: 'all' })
+      assert.equal(ov2.backfillPending, 0)
+      assert.equal(openCounts.get('legacy-0'), 1)
+      assert.equal(openCounts.get('legacy-1'), 1)
+      assert.equal(openCounts.get('legacy-2') ?? 0, 0)
     } finally {
       rmSync(root, { recursive: true, force: true })
     }
